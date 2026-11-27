@@ -52,12 +52,14 @@ function renderSelectedDay(){
  const stickers=rows.flatMap(e=>(e.stickers||[]).map(value=>({value,date:e.entry_date,title:e.title})));
  const textCountInput=$('count-text');
  const savedTextCount=localStorage.getItem('daily-text-count:'+selectedDate);
- textCountInput.value=savedTextCount!==null?savedTextCount:texts.length;
+ const numericTexts=texts.filter(e=>/^\d+$/.test(e.content.trim()));
+ const count=numericTexts.reduce((sum,e)=>sum+Number(e.content.trim()),0)+texts.length-numericTexts.length;
+ textCountInput.value=savedTextCount!==null && Number(savedTextCount)!==texts.length?savedTextCount:count;
  textCountInput.oninput=()=>{localStorage.setItem('daily-text-count:'+selectedDate,textCountInput.value)};
  $('count-stickers').textContent=stickers.length;$('count-images').textContent=images.length;$('count-videos').textContent=videos.length;
- const data={text:texts,stickers,images,videos}[activeCategory];
+ const data={text:texts.filter(e=>!/^\d+$/.test(e.content.trim())),stickers,images,videos}[activeCategory];
  if(activeCategory==='text'){
-  $('daily-category-content').innerHTML=data.length?data.map(e=>`<article class="entry-card"><div class="entry-meta"><span class="entry-date">${esc(fmt(e.date))}</span><span>✳ DAILY LOG</span></div><h3>${esc(e.title)}</h3>${e.city?`<div class="entry-city">⌖ ${esc(e.city)}</div>`:''}<div class="entry-content">${esc(e.content)}</div></article>`).join(''):`<div class="category-empty">还没有文字记录 ♡</div>`;
+  $('daily-category-content').innerHTML=data.length?data.map(e=>`<article class="entry-card"><div class="entry-meta"><span class="entry-date">${esc(fmt(e.date))}</span><span>✳ DAILY LOG</span></div><h3>${esc(e.title)}</h3>${e.city?`<div class="entry-city">⌖ ${esc(e.city)}</div>`:''}<div class="entry-content">${esc(e.content)}</div></article>`).join(''):'';
  }else if(activeCategory==='images'){
   lightboxImages=images.map(x=>x.url);
   $('daily-category-content').innerHTML=data.length?`<div class="day-image-grid">${data.map((e,i)=>`<button class="day-image-button" data-image-index="${i}" aria-label="查看图片"><img src="${esc(e.url)}" loading="eager" alt="Daily photo"><span>${esc(e.title||e.date)}</span></button>`).join('')}</div>`:`<div class="category-empty">这一天还没有图片 ♡</div>`;
