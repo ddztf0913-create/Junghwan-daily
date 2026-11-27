@@ -13,7 +13,7 @@
 <header class="topbar"><a class="brand" href="#home"><span class="brand-star">✳</span><span>JUNG HWAN'S DAILY</span></a><button id="admin-open" class="admin-link" aria-label="管理员登录">♡ <small>ADMIN</small></button></header>
 <main>
 <section id="home" class="hero">
- <div class="hero-topline"><span>OUR LITTLE MEMORY BOOK</span><span class="live-dot">● ONLINE</span></div>
+ <div class="hero-topline"><span>OUR LITTLE MEMORY BOOK</span><span style="display:inline-flex;align-items:center;gap:8px"><button id="bgm-toggle" type="button" aria-label="播放背景音乐" style="border:1px solid #cbdfea;border-radius:50%;width:32px;height:32px;background:#fff8;color:#6596b6;font-size:18px;cursor:pointer">♫</button><span class="live-dot">● ONLINE</span></span></div>
  <div class="hero-copy"><p class="eyebrow">A DAY WITH YOU, A MEMORY FOREVER</p><h1>JUNG HWAN<br><em>daily log ♡</em></h1><p class="hero-desc">오늘도 너와 함께한 순간<br>把每一个喜欢的瞬间，好好收藏。</p></div>
  <div class="hero-art"><div class="orb blue"></div><div class="orb pink"></div><div class="photo-placeholder"><div id="home-track" class="home-track"></div><b>♡</b></div><button id="home-prev" class="home-arrow prev" hidden aria-label="上一张">‹</button><button id="home-next" class="home-arrow next" hidden aria-label="下一张">›</button><div id="home-dots" class="home-dots"></div><span class="art-sparkle sparkle-a">✦</span><span class="art-sparkle sparkle-b">✳</span><div class="art-note">always, with love</div></div>
  <div class="hero-bottom"><span>SO JUNG HWAN</span><span>EST. 2026　✳　MEMORY ARCHIVE</span></div>
@@ -53,4 +53,6 @@
 <div id="manage-list" class="manage-list"></div></div>
 </div></div>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script><script src="app.js?v=home3-count"></script>
-</body></html>
+<audio id="site-bgm" src="bgm.mp3" loop preload="none"></audio><script>
+(()=>{const a=document.getElementById('site-bgm'),b=document.getElementById('bgm-toggle');a.volume=.5;let optedOut=false;const sync=()=>{b.textContent=a.paused?'♫':'Ⅱ';b.setAttribute('aria-label',a.paused?'播放背景音乐':'暂停背景音乐');b.setAttribute('aria-pressed',String(!a.paused));};const play=()=>a.play().catch(sync);b.addEventListener('click',()=>{if(a.paused){optedOut=false;play();}else{optedOut=true;a.pause();}});document.addEventListener('click',e=>{if(!optedOut&&!b.contains(e.target)&&!e.target.closest('video,input,textarea,select,button'))play();},{once:true});a.addEventListener('play',sync);a.addEventListener('pause',sync);sync();})();
+</script></body></html>
