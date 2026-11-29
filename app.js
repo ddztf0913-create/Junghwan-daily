@@ -107,7 +107,6 @@ async function findDaily(date){
  if(error)throw error;
  const rows=data||[];
  const daily=rows.find(x=>x.city!==HOME_TAG&&x.city!==GALLERY_TAG);
- if(!daily&&rows.length)throw new Error('该日期已被独立相册记录占用，请勿覆盖原照片。');
  return daily||null;
 }
 let publishing=false;
@@ -123,6 +122,7 @@ $('entry-form').onsubmit=async e=>{
   const newPhotos=await upload([...$('entry-photos').files]),newVideos=await upload([...$('entry-videos').files]);
   const newStickers=$('entry-stickers').value.split(/[\s,，]+/).map(x=>x.trim()).filter(Boolean);
   const content=$('entry-content').value.trim(),title=$('entry-title').value.trim(),city=$('entry-city').value.trim();
+  if([HOME_TAG,GALLERY_TAG,COUNT_TAG].includes(city))throw new Error('请使用普通地点或标签');
   const payloadFor=old=>({entry_date:date,title:title||old?.title||'DAILY LOG',city:city||(old?.city===COUNT_TAG?'':old?.city)||'',content:content||old?.content||'',photos:[...(old?.photos||[]),...newPhotos],videos:[...(old?.videos||[]),...newVideos],stickers:[...(old?.stickers||[]),...newStickers]});
   old=await findDaily(date);
   let result=old?await db.from('daily_entries').update(payloadFor(old)).eq('id',old.id).select('id'):await db.from('daily_entries').insert(payloadFor(null)).select('id');
