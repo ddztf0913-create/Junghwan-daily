@@ -81,8 +81,9 @@ function renderSelectedDay(){
   $('daily-category-content').innerHTML=data.length?data.map(e=>`<article class="entry-card"><div class="entry-meta"><span class="entry-date">${esc(fmt(e.date))}</span><span>✳ DAILY LOG</span></div><h3>${esc(e.title)}</h3>${e.city?`<div class="entry-city">⌖ ${esc(e.city)}</div>`:''}<div class="entry-content">${esc(e.content)}</div></article>`).join(''):'';
  }else if(activeCategory==='images'){
   lightboxImages=images.map(x=>x.url);
-  $('daily-category-content').innerHTML=data.length?`<div class="day-image-grid">${data.map((e,i)=>`<div class="named-photo"><button class="day-image-button" data-image-index="${i}" aria-label="查看图片"><img src="${esc(e.url)}" loading="lazy" decoding="async" alt="Daily photo"></button><div class="photo-caption"><span class="photo-source ${activePlatform==='WVS'?'wvs':'dm'}">${esc(activePlatform)}</span><span class="photo-name">${esc(e.title||e.date)}</span>${isAdmin?`<button class="photo-rename" type="button" data-rename="${i}" aria-label="重命名" title="重命名">✎</button>`:""}</div></div>`).join('')}</div>`:'';
-  document.querySelectorAll('[data-rename]').forEach(b=>b.onclick=async()=>{if(!await session())return;const pic=images[Number(b.dataset.rename)],name=prompt('照片名称',pic.title);if(name===null)return;const {data,error}=await db.from('daily_entries').select('photo_names').eq('id',pic.id).single();if(error)return alert(error.message);const {error:err}=await db.from('daily_entries').update({photo_names:{...data.photo_names,[pic.url]:name.trim()}}).eq('id',pic.id);if(err)alert(err.message);else await load()});
+  $('daily-category-content').innerHTML=data.length?`<div class="day-image-grid">${data.map((e,i)=>`<div class="named-photo"><button class="day-image-button" data-image-index="${i}" aria-label="查看图片"><img src="${esc(e.url)}" loading="lazy" decoding="async" alt="Daily photo"></button><div class="photo-caption"><span class="photo-source ${activePlatform==='WVS'?'wvs':'dm'}">${esc(activePlatform)}</span><span class="photo-name">${esc(e.title||e.date)}</span>${isAdmin?`<button class="photo-rename" type="button" data-rename="${i}" aria-label="编辑照片" title="编辑照片">✎</button><input type="checkbox" data-photo-select="${i}" aria-label="选择照片">`:""}</div></div>`).join('')}</div>`:'';
+  document.querySelectorAll('[data-rename]').forEach(b=>b.onclick=()=>editPhotoSelection([images[Number(b.dataset.rename)]]));
+  if(isAdmin&&images.length){const bar=document.createElement('div');bar.className='photo-batch';bar.innerHTML='<button type="button" id="photo-batch-edit">批量修改来源</button>'; $('daily-category-content').prepend(bar);$('photo-batch-edit').onclick=()=>{const selected=[...document.querySelectorAll('[data-photo-select]:checked')].map(x=>images[Number(x.dataset.photoSelect)]);if(!selected.length)return alert('请先勾选照片');editPhotoSelection(selected)};}
   document.querySelectorAll('[data-image-index]').forEach(b=>b.onclick=()=>{lightboxImages=images.map(x=>x.url);openLightbox(Number(b.dataset.imageIndex))});document.querySelectorAll('#daily-category-content img').forEach(img=>{img.onerror=()=>{img.alt='图片暂时无法加载';img.style.opacity='.35';img.title='图片加载失败，请检查网络后刷新';};});
  }else if(activeCategory==='videos'){
   $('daily-category-content').innerHTML=data.length?`<div class="day-video-list">${data.map(e=>`<article class="day-video-card"><video src="${esc(e.url)}" controls playsinline preload="none"></video><p>${esc(e.title||e.date)}</p></article>`).join('')}</div>`:`<div class="category-empty">这一天还没有视频 ♡</div>`;
@@ -90,6 +91,24 @@ function renderSelectedDay(){
   $('daily-category-content').innerHTML=data.length?`<div class="sticker-wall">${data.map(e=>`<div class="sticker-tile"><span>${esc(e.value)}</span><small>${esc(e.title||e.date)}</small></div>`).join('')}</div>`:`<div class="category-empty">这一天还没有表情包 ♡</div>`;
  }
  document.querySelectorAll('.daily-category').forEach(b=>b.classList.toggle('active',b.dataset.category===activeCategory));
+}
+let photoEditing=false;
+function editPhotoSelection(pics){
+ if(!isAdmin||photoEditing||!pics.length)return;
+ const source=activePlatform, target=source==='DM'?'WVS':'DM';
+ const dialog=document.createElement('dialog');dialog.className='photo-edit-dialog';
+ dialog.innerHTML=`<form><h3>编辑照片 ♡</h3>${pics.length===1?'<label>照片名称<input name="name" type="text"></label>':`<p>已选择 ${pics.length} 张照片</p>`}<label>照片来源<select name="platform"><option value="DM">DM</option><option value="WVS">WVS</option></select></label><p>仅移动所选照片，其他记录不变。</p><div><button type="button" data-cancel>取消</button><button type="submit">保存</button></div></form>`;
+ document.body.append(dialog);const form=dialog.querySelector('form');form.elements.platform.value=source;if(pics.length===1)form.elements.name.value=pics[0].title;
+ dialog.querySelector('[data-cancel]').onclick=()=>dialog.close();dialog.addEventListener('close',()=>dialog.remove());dialog.showModal();
+ form.onsubmit=async e=>{e.preventDefault();if(photoEditing)return;photoEditing=true;const btn=form.querySelector('[type=submit]');btn.disabled=true;
+ try{if(!await session())throw new Error('请先登录管理员');const dest=form.elements.platform.value;
+ for(const pic of pics){const {data:old,error}=await db.from('daily_entries').select('*').eq('id',pic.id).single();if(error)throw error;if(!old.photos?.includes(pic.url)||platformOf(old)!==source)throw new Error('照片记录已变化，请刷新后重试');const name=pics.length===1?form.elements.name.value.trim():old.photo_names?.[pic.url]||'';
+ const names={...(old.photo_names||{})};if(dest===source){if(name)names[pic.url]=name;else delete names[pic.url];const r=await db.from('daily_entries').update({photo_names:names}).eq('id',old.id).select('id');if(r.error||!r.data?.length)throw r.error||new Error('保存失败');continue;}
+ const existing=await findDaily(old.entry_date,dest);const destNames={...(existing?.photo_names||{})};if(name)destNames[pic.url]=name;else delete destNames[pic.url];const payload={photos:[...new Set([...(existing?.photos||[]),pic.url])],photo_names:destNames};
+ const added=existing?await db.from('daily_entries').update(payload).eq('id',existing.id).select('id'):await db.from('daily_entries').insert({...payload,entry_date:old.entry_date,platform:dest,title:dest+' LOG',city:'',content:'',videos:[],stickers:[]}).select('id');if(added.error||!added.data?.length)throw added.error||new Error('目标保存失败');
+ delete names[pic.url];const removed=await db.from('daily_entries').update({photos:old.photos.filter(u=>u!==pic.url),photo_names:names}).eq('id',old.id).select('id');if(removed.error||!removed.data?.length)throw new Error('目标已保存，但原分类未移除；请刷新后重试，不要删除原图');
+ }dialog.close();activePlatform=dest;activeCategory='images';await load();
+ }catch(err){alert(err.message||'保存失败');await load();}finally{photoEditing=false;btn.disabled=false;}};
 }
 function openLightbox(index){lightboxIndex=index;$('lightbox-image').src=lightboxImages[lightboxIndex];$('lightbox-caption').textContent=`${lightboxIndex+1} / ${lightboxImages.length}`;$('image-lightbox').classList.remove('hidden')}
 function moveLightbox(delta){if(!lightboxImages.length)return;lightboxIndex=(lightboxIndex+delta+lightboxImages.length)%lightboxImages.length;openLightbox(lightboxIndex)}
