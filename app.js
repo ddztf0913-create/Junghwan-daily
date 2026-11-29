@@ -7,6 +7,9 @@ function localISO(d){return `${d.getFullYear()}-${String(d.getMonth()+1).padStar
 const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const fmt=s=>s?new Date(s+"T00:00:00").toLocaleDateString("zh-CN",{year:"numeric",month:"long",day:"numeric",weekday:"long"}):"";
 const HOME_TAG="__HOME_PHOTO__", COUNT_TAG="__TEXT_COUNT__";
+let activePlatform="DM";
+const platformOf=e=>e.platform||"DM";
+const photoName=(e,url,i)=>e.photo_names?.[url]||`${e.entry_date}_${platformOf(e)}_${String(i+1).padStart(2,"0")}`;
 let isAdmin=false, countSaving=false;
 const dailyEntries=()=>entries.filter(e=>e.city!==GALLERY_TAG&&e.city!==HOME_TAG);
 const galleryEntries=()=>entries.filter(e=>e.city===GALLERY_TAG);
@@ -39,33 +42,34 @@ function renderCalendar(){
  $('month-label').textContent=`${y}年 ${String(m+1).padStart(2,'0')}月`;
  const byDate=new Map();dailyEntries().forEach(e=>{if(!byDate.has(e.entry_date))byDate.set(e.entry_date,[]);byDate.get(e.entry_date).push(e)});
  let html='';for(let i=0;i<first;i++)html+='<span class="calendar-blank"></span>';
- for(let d=1;d<=days;d++){const date=`${y}-${String(m+1).padStart(2,'0')}-${String(d).padStart(2,'0')}`,items=byDate.get(date)||[],dot=items.length?(items.some(x=>x.photos?.length)?'photo-dot':items.some(x=>x.videos?.length)?'video-dot':items.some(x=>x.content||x.stickers?.length)?'story-dot':'plain-dot'):'';html+=`<button class="calendar-day ${date===selectedDate?'selected':''} ${date===localISO(new Date())?'today':''}" data-date="${date}"><span>${d}</span>${dot?`<i class="${dot}"></i>`:''}</button>`}
+ for(let d=1;d<=days;d++){const date=`${y}-${String(m+1).padStart(2,'0')}-${String(d).padStart(2,'0')}`,items=byDate.get(date)||[];html+=`<button class="calendar-day ${date===selectedDate?'selected':''} ${date===localISO(new Date())?'today':''}" data-date="${date}"><span>${d}</span><span style="display:flex;gap:4px">${['DM','WVS'].filter(p=>items.some(x=>platformOf(x)===p)).map(p=>`<span style="width:7px;height:7px;border-radius:50%;background:${p==='DM'?'#65b2d9':'#e4a0bf'}"></span>`).join('')}</span></button>`}
  $('calendar-days').innerHTML=html;
  document.querySelectorAll('.calendar-day').forEach(b=>b.onclick=()=>{selectedDate=b.dataset.date;renderCalendar();renderSelectedDay()});
  renderSelectedDay();
 }
 function renderSelectedDay(){
  $('selected-date-title').textContent=fmt(selectedDate);
- const rows=dailyEntries().filter(e=>e.entry_date===selectedDate).sort((a,b)=>(b.created_at||'').localeCompare(a.created_at||''));
+ const rows=dailyEntries().filter(e=>e.entry_date===selectedDate&&platformOf(e)===activePlatform).sort((a,b)=>(b.created_at||'').localeCompare(a.created_at||''));
  const texts=rows.filter(e=>e.city!==COUNT_TAG&&(e.content||'').trim()).map(e=>({title:e.title,city:e.city,content:e.content,date:e.entry_date}));
- const images=rows.flatMap(e=>photoUrls(e).map(url=>({url,date:e.entry_date,title:e.title})));
+ const images=rows.flatMap(e=>photoUrls(e).map((url,i)=>({url,date:e.entry_date,title:photoName(e,url,i),id:e.id})));
  const videos=rows.flatMap(e=>(e.videos||[]).map(url=>({url,date:e.entry_date,title:e.title})));
  const stickers=rows.flatMap(e=>(e.stickers||[]).map(value=>({value,date:e.entry_date,title:e.title})));
+ $('platform-view').value=activePlatform; $('count-label').textContent=activePlatform==='DM'?'文字':'帖子'; $('sticker-label').textContent=activePlatform==='DM'?'表情包':'评论';
  const textCountInput=$('count-text');
  const override=rows.find(e=>e.city===COUNT_TAG);
  const numericTexts=texts.filter(e=>/^\d+$/.test(e.content.trim()));
  const count=numericTexts.reduce((sum,e)=>sum+Number(e.content.trim()),0)+texts.length-numericTexts.length;
  textCountInput.value=override?Number(override.content):count;
- textCountInput.readOnly=!isAdmin||countSaving;
+ textCountInput.readOnly=activePlatform!=="DM"||!isAdmin||countSaving;
  textCountInput.oninput=null;
  textCountInput.onchange=async()=>{
   const date=selectedDate, value=textCountInput.valueAsNumber;
-  if(!isAdmin||countSaving||!Number.isSafeInteger(value)||value<0){renderSelectedDay();return;}
+  if(activePlatform!=="DM"||!isAdmin||countSaving||!Number.isSafeInteger(value)||value<0){renderSelectedDay();return;}
   countSaving=true;textCountInput.readOnly=true;
   try{
    if(!await session())throw new Error('请先登录管理员账号');
-   const existing=await findDaily(date);
-   const payload={entry_date:date,title:'DM COUNT',city:COUNT_TAG,content:String(value),photos:[]};
+   const existing=await findDaily(date,"DM");
+   const payload={entry_date:date,platform:'DM',title:'DM COUNT',city:COUNT_TAG,content:String(value),photos:[]};
    const result=existing?await db.from('daily_entries').update({content:String(value)}).eq('id',existing.id).select('id'):await db.from('daily_entries').insert(payload).select('id');
    if(result.error||!result.data?.length)throw result.error||new Error('保存失败');
    await load();
@@ -77,7 +81,8 @@ function renderSelectedDay(){
   $('daily-category-content').innerHTML=data.length?data.map(e=>`<article class="entry-card"><div class="entry-meta"><span class="entry-date">${esc(fmt(e.date))}</span><span>✳ DAILY LOG</span></div><h3>${esc(e.title)}</h3>${e.city?`<div class="entry-city">⌖ ${esc(e.city)}</div>`:''}<div class="entry-content">${esc(e.content)}</div></article>`).join(''):'';
  }else if(activeCategory==='images'){
   lightboxImages=images.map(x=>x.url);
-  $('daily-category-content').innerHTML=data.length?`<div class="day-image-grid">${data.map((e,i)=>`<button class="day-image-button" data-image-index="${i}" aria-label="查看图片"><img src="${esc(e.url)}" loading="lazy" decoding="async" alt="Daily photo"><span>${esc(e.title||e.date)}</span></button>`).join('')}</div>`:`<div class="category-empty">这一天还没有图片 ♡</div>`;
+  $('daily-category-content').innerHTML=data.length?`<div class="day-image-grid">${data.map((e,i)=>`<button class="day-image-button" data-image-index="${i}" aria-label="查看图片"><img src="${esc(e.url)}" loading="lazy" decoding="async" alt="Daily photo"><span>${esc(e.title||e.date)}</span></button>${isAdmin?`<button type="button" data-rename="${i}">重命名</button>`:""}`).join('')}</div>`:`<div class="category-empty">这一天还没有图片 ♡</div>`;
+  document.querySelectorAll('[data-rename]').forEach(b=>b.onclick=async()=>{if(!await session())return;const pic=images[Number(b.dataset.rename)],name=prompt('照片名称',pic.title);if(name===null)return;const {data,error}=await db.from('daily_entries').select('photo_names').eq('id',pic.id).single();if(error)return alert(error.message);const {error:err}=await db.from('daily_entries').update({photo_names:{...data.photo_names,[pic.url]:name.trim()}}).eq('id',pic.id);if(err)alert(err.message);else await load()});
   document.querySelectorAll('[data-image-index]').forEach(b=>b.onclick=()=>{lightboxImages=images.map(x=>x.url);openLightbox(Number(b.dataset.imageIndex))});document.querySelectorAll('#daily-category-content img').forEach(img=>{img.onerror=()=>{img.alt='图片暂时无法加载';img.style.opacity='.35';img.title='图片加载失败，请检查网络后刷新';};});
  }else if(activeCategory==='videos'){
   $('daily-category-content').innerHTML=data.length?`<div class="day-video-list">${data.map(e=>`<article class="day-video-card"><video src="${esc(e.url)}" controls playsinline preload="none"></video><p>${esc(e.title||e.date)}</p></article>`).join('')}</div>`:`<div class="category-empty">这一天还没有视频 ♡</div>`;
@@ -89,24 +94,26 @@ function renderSelectedDay(){
 function openLightbox(index){lightboxIndex=index;$('lightbox-image').src=lightboxImages[lightboxIndex];$('lightbox-caption').textContent=`${lightboxIndex+1} / ${lightboxImages.length}`;$('image-lightbox').classList.remove('hidden')}
 function moveLightbox(delta){if(!lightboxImages.length)return;lightboxIndex=(lightboxIndex+delta+lightboxImages.length)%lightboxImages.length;openLightbox(lightboxIndex)}
 $('lightbox-close').onclick=()=>$('image-lightbox').classList.add('hidden');$('lightbox-prev').onclick=()=>moveLightbox(-1);$('lightbox-next').onclick=()=>moveLightbox(1);$('image-lightbox').onclick=e=>{if(e.target.id==='image-lightbox')e.currentTarget.classList.add('hidden')};
+$('platform-view').onchange=()=>{activePlatform=$('platform-view').value;activeCategory='text';renderSelectedDay()};
+$('entry-platform').onchange=()=>{const w=$('entry-platform').value==='WVS';$('content-label').textContent=w?'WVS 帖子正文':'文字数量（直接输入数字）';$('entry-content').placeholder=w?'帖子正文':'例如 31';$('stickers-label').textContent=w?'评论（用空格或逗号分隔）':'STICKERS / EMOJI (用空格或逗号分隔)';};
 document.querySelectorAll('.daily-category').forEach(b=>b.onclick=()=>{activeCategory=b.dataset.category;renderSelectedDay()});
 if($('day-prev'))$('day-prev').onclick=()=>changeSelectedDay(-1);if($('day-next'))$('day-next').onclick=()=>changeSelectedDay(1);
 function changeSelectedDay(n){const d=new Date(selectedDate+'T00:00:00');d.setDate(d.getDate()+n);selectedDate=localISO(d);viewMonth=new Date(d.getFullYear(),d.getMonth(),1);renderCalendar()}
-function renderGallery(){const pics=entries.filter(e=>e.city!==HOME_TAG).flatMap(e=>photoUrls(e).map(url=>({url,date:e.entry_date})));
- lightboxImages=pics.map(p=>p.url);$('gallery').innerHTML=pics.length?pics.map((p,i)=>`<figure class="gallery-item"><button class="gallery-open-photo" data-gallery-index="${i}" aria-label="查看照片"><img class="gallery-photo" src="${esc(p.url)}" loading="lazy" decoding="async" alt="Gallery memory"></button><figcaption>${esc(p.date||'JUNG HWAN DAILY')}</figcaption></figure>`).join(''):`<div class="gallery-note">Your favorite moments<br>will live here ♡</div><div class="gallery-note pale">A collection of<br>soft memories ✳</div><div class="gallery-note pink">Always cheering<br>for you ♡</div>`;document.querySelectorAll('[data-gallery-index]').forEach(b=>b.onclick=()=>{lightboxImages=pics.map(x=>x.url);openLightbox(Number(b.dataset.galleryIndex))});document.querySelectorAll('#gallery img, #daily-category-content img').forEach(img=>{img.onerror=()=>{img.alt='图片暂时无法加载';img.style.opacity='.35';img.title='图片加载失败，请检查网络后刷新';};});
+function renderGallery(){const pics=entries.filter(e=>e.city!==HOME_TAG).flatMap(e=>photoUrls(e).map((url,i)=>({url,date:e.entry_date,title:photoName(e,url,i),platform:e.city===GALLERY_TAG?"GALLERY":platformOf(e)})));
+ lightboxImages=pics.map(p=>p.url);$('gallery').innerHTML=pics.length?pics.map((p,i)=>`<figure class="gallery-item"><button class="gallery-open-photo" data-gallery-index="${i}" aria-label="查看照片"><img class="gallery-photo" src="${esc(p.url)}" loading="lazy" decoding="async" alt="Gallery memory"></button><figcaption>${esc(p.platform)} · ${esc(p.title)}</figcaption></figure>`).join(''):`<div class="gallery-note">Your favorite moments<br>will live here ♡</div><div class="gallery-note pale">A collection of<br>soft memories ✳</div><div class="gallery-note pink">Always cheering<br>for you ♡</div>`;document.querySelectorAll('[data-gallery-index]').forEach(b=>b.onclick=()=>{lightboxImages=pics.map(x=>x.url);openLightbox(Number(b.dataset.galleryIndex))});document.querySelectorAll('#gallery img, #daily-category-content img').forEach(img=>{img.onerror=()=>{img.alt='图片暂时无法加载';img.style.opacity='.35';img.title='图片加载失败，请检查网络后刷新';};});
 }
 function render(){renderHome();renderCalendar();renderGallery();manage()}
 async function load(){const {data,error}=await db.from('daily_entries').select('*').order('entry_date',{ascending:false}).order('created_at',{ascending:false});if(error){console.error(error);$('daily-category-content').innerHTML='<div class="empty-state">暂时无法读取记录，请稍后刷新。</div>';return}entries=data||[];render()}
-async function session(){const {data:{session}}=await db.auth.getSession(),ok=session?.user?.email?.toLowerCase()===ADMIN_EMAIL.toLowerCase();isAdmin=ok;$('count-text').readOnly=!ok||countSaving;$('admin-panel').classList.toggle('hidden',!ok);if(ok)$('login-message').textContent=`Signed in as ${session.user.email}`;return ok}
+async function session(){const {data:{session}}=await db.auth.getSession(),ok=session?.user?.email?.toLowerCase()===ADMIN_EMAIL.toLowerCase();isAdmin=ok;$('count-text').readOnly=activePlatform!=='DM'||!ok||countSaving;$('admin-panel').classList.toggle('hidden',!ok);if(ok)$('login-message').textContent=`Signed in as ${session.user.email}`;return ok}
 $('login-form').onsubmit=async e=>{e.preventDefault();const email=$('admin-email').value.trim().toLowerCase();if(email!==ADMIN_EMAIL){$('login-message').textContent='This email is not authorized.';return}$('login-message').textContent='Sending secure sign-in link...';const {error}=await db.auth.signInWithOtp({email,options:{emailRedirectTo:location.origin+location.pathname}});$('login-message').textContent=error?error.message:'Magic link sent! Check your inbox and open it on this device.'};
 db.auth.onAuthStateChange(()=>{setTimeout(()=>session().then(load),0)});
 $('logout-btn').onclick=async()=>{await db.auth.signOut();$('login-message').textContent='Signed out.';await session();renderSelectedDay()};
 async function upload(files){const urls=[];for(const f of files){if(!f.type.startsWith('image/')&&!f.type.startsWith('video/'))continue;const name=f.name.replace(/[^a-zA-Z0-9._-]/g,'-'),path=`${Date.now()}-${Math.random().toString(36).slice(2,8)}-${name}`;const {error}=await db.storage.from(BUCKET).upload(path,f,{contentType:f.type,cacheControl:"31536000"});if(error)throw error;urls.push(db.storage.from(BUCKET).getPublicUrl(path).data.publicUrl)}return urls}
-async function findDaily(date){
+async function findDaily(date,platform="DM"){
  const {data,error}=await db.from('daily_entries').select('*').eq('entry_date',date);
  if(error)throw error;
  const rows=data||[];
- const daily=rows.find(x=>x.city!==HOME_TAG&&x.city!==GALLERY_TAG);
+ const daily=rows.find(x=>x.city!==HOME_TAG&&x.city!==GALLERY_TAG&&platformOf(x)===platform);
  return daily||null;
 }
 let publishing=false;
@@ -116,23 +123,24 @@ $('entry-form').onsubmit=async e=>{
  const msg=$('entry-message');msg.textContent='Publishing...';
  try{
   if(!await session())throw new Error('请先登录管理员账号');
-  const date=$('entry-date').value,id=$('entry-id').value;
-  let old=await findDaily(date);
+  const platform=$('entry-platform').value,date=$('entry-date').value,id=$('entry-id').value;
+  let old=await findDaily(date,platform);
   if(id&&old?.id!==id)throw new Error('编辑日期与原记录不一致，请重新选择日期');
   const newPhotos=await upload([...$('entry-photos').files]),newVideos=await upload([...$('entry-videos').files]);
   const newStickers=$('entry-stickers').value.split(/[\s,，]+/).map(x=>x.trim()).filter(Boolean);
   const content=$('entry-content').value.trim(),title=$('entry-title').value.trim(),city=$('entry-city').value.trim();
   if([HOME_TAG,GALLERY_TAG,COUNT_TAG].includes(city))throw new Error('请使用普通地点或标签');
-  const payloadFor=old=>({entry_date:date,title:title||old?.title||'DAILY LOG',city:city||(old?.city===COUNT_TAG?'':old?.city)||'',content:content||old?.content||'',photos:[...(old?.photos||[]),...newPhotos],videos:[...(old?.videos||[]),...newVideos],stickers:[...(old?.stickers||[]),...newStickers]});
-  old=await findDaily(date);
+  const names=$("photo-names").value.split(/\r?\n/);
+  const payloadFor=old=>({entry_date:date,platform,title:title||old?.title||platform+' LOG',city:city||(old?.city===COUNT_TAG?'':old?.city)||'',content:content||old?.content||'',photo_names:{...(old?.photo_names||{}),...Object.fromEntries(newPhotos.map((url,i)=>[url,names[i]?.trim()||`${date}_${platform}_${String((old?.photos?.length||0)+i+1).padStart(2,"0")}`]))},photos:[...(old?.photos||[]),...newPhotos],videos:[...(old?.videos||[]),...newVideos],stickers:[...(old?.stickers||[]),...newStickers]});
+  old=await findDaily(date,platform);
   let result=old?await db.from('daily_entries').update(payloadFor(old)).eq('id',old.id).select('id'):await db.from('daily_entries').insert(payloadFor(null)).select('id');
-  if(result.error?.code==='23505'&&!old){old=await findDaily(date);if(old)result=await db.from('daily_entries').update(payloadFor(old)).eq('id',old.id).select('id');}
+  if(result.error?.code==='23505'&&!old){old=await findDaily(date,platform);if(old)result=await db.from('daily_entries').update(payloadFor(old)).eq('id',old.id).select('id');}
   if(result.error||!result.data?.length)throw result.error||new Error('保存失败');
-  e.target.reset();$('entry-id').value='';$('entry-date').value=localISO(new Date());msg.textContent='Published successfully ♡';await load();
+  e.target.reset();$('entry-platform').onchange();activePlatform=platform;selectedDate=date;viewMonth=new Date(date+'T00:00:00');$('entry-id').value='';$('entry-date').value=localISO(new Date());msg.textContent='Published successfully ♡';await load();
  }catch(err){msg.textContent='Could not publish: '+err.message;}finally{publishing=false;if(button)button.disabled=false;}
 };
 $('gallery-upload-form').onsubmit=async e=>{e.preventDefault();$('gallery-upload-message').textContent='Uploading photos...';if(!await session()){$('gallery-upload-message').textContent='Please sign in first.';return}try{const urls=await upload([...$('gallery-photo-files').files]);if(!urls.length)throw new Error('请选择图片');const payload={entry_date:$('gallery-photo-date').value,title:'PHOTO GALLERY',city:GALLERY_TAG,content:'',photos:urls};const {error}=await db.from('daily_entries').insert(payload);if(error)throw error;$('gallery-upload-form').reset();$('gallery-photo-date').value=localISO(new Date());$('gallery-upload-message').textContent=`Uploaded ${urls.length} photo(s) ♡`;await load()}catch(err){$('gallery-upload-message').textContent='Upload failed: '+err.message}};
-function manage(){if($('admin-panel').classList.contains('hidden'))return;$('manage-list').innerHTML=entries.filter(e=>e.city!==HOME_TAG&&e.city!==COUNT_TAG).map(e=>`<div class="manage-item"><span>${esc(e.entry_date)} · ${esc(e.city===GALLERY_TAG?'PHOTO GALLERY':e.title)}</span><span>${e.city===GALLERY_TAG?'PHOTO':''} <button data-del="${esc(e.id)}">DELETE</button></span></div>`).join('');document.querySelectorAll('[data-edit]').forEach(b=>b.onclick=()=>{const e=entries.find(x=>x.id===b.dataset.edit);$('entry-id').value=e.id;$('entry-date').value=e.entry_date;$('entry-title').value=e.title;$('entry-city').value=e.city||'';$('entry-content').value=e.content||'';$('entry-message').textContent='Editing: selected new photos will be added.'});document.querySelectorAll('[data-del]').forEach(b=>b.onclick=async()=>{if(confirm('Delete this record?')){const {error}=await db.from('daily_entries').delete().eq('id',b.dataset.del);if(error)alert(error.message);else load()}})}
+function manage(){if($('admin-panel').classList.contains('hidden'))return;$('manage-list').innerHTML=entries.filter(e=>e.city!==HOME_TAG&&e.city!==COUNT_TAG).map(e=>`<div class="manage-item"><span>${esc(e.entry_date)} · ${esc(platformOf(e))} · ${esc(e.city===GALLERY_TAG?'PHOTO GALLERY':e.title)}</span><span>${e.city===GALLERY_TAG?'PHOTO':''} <button data-del="${esc(e.id)}">DELETE</button></span></div>`).join('');document.querySelectorAll('[data-edit]').forEach(b=>b.onclick=()=>{const e=entries.find(x=>x.id===b.dataset.edit);$('entry-id').value=e.id;$('entry-date').value=e.entry_date;$('entry-title').value=e.title;$('entry-city').value=e.city||'';$('entry-content').value=e.content||'';$('entry-message').textContent='Editing: selected new photos will be added.'});document.querySelectorAll('[data-del]').forEach(b=>b.onclick=async()=>{if(confirm('Delete this record?')){const {error}=await db.from('daily_entries').delete().eq('id',b.dataset.del);if(error)alert(error.message);else load()}})}
 $('entry-date').value=localISO(new Date());$('gallery-photo-date').value=localISO(new Date());session().then(load);
 
 let homeIndex=0;
