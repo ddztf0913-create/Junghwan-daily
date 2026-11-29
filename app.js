@@ -60,11 +60,11 @@ function renderSelectedDay(){
  textCountInput.oninput=null;
  textCountInput.onchange=async()=>{
   const date=selectedDate, value=textCountInput.valueAsNumber;
-  if(countSaving||!Number.isSafeInteger(value)||value<0){renderSelectedDay();return;}
+  if(!isAdmin||countSaving||!Number.isSafeInteger(value)||value<0){renderSelectedDay();return;}
   countSaving=true;textCountInput.readOnly=true;
   try{
    if(!await session())throw new Error('请先登录管理员账号');
-   const existing=entries.find(e=>e.city===COUNT_TAG&&e.entry_date===date);
+   const existing=await findDaily(date);
    const payload={entry_date:date,title:'DM COUNT',city:COUNT_TAG,content:String(value),photos:[]};
    const result=existing?await db.from('daily_entries').update({content:String(value)}).eq('id',existing.id).select('id'):await db.from('daily_entries').insert(payload).select('id');
    if(result.error||!result.data?.length)throw result.error||new Error('保存失败');
@@ -77,10 +77,10 @@ function renderSelectedDay(){
   $('daily-category-content').innerHTML=data.length?data.map(e=>`<article class="entry-card"><div class="entry-meta"><span class="entry-date">${esc(fmt(e.date))}</span><span>✳ DAILY LOG</span></div><h3>${esc(e.title)}</h3>${e.city?`<div class="entry-city">⌖ ${esc(e.city)}</div>`:''}<div class="entry-content">${esc(e.content)}</div></article>`).join(''):'';
  }else if(activeCategory==='images'){
   lightboxImages=images.map(x=>x.url);
-  $('daily-category-content').innerHTML=data.length?`<div class="day-image-grid">${data.map((e,i)=>`<button class="day-image-button" data-image-index="${i}" aria-label="查看图片"><img src="${esc(e.url)}" loading="eager" alt="Daily photo"><span>${esc(e.title||e.date)}</span></button>`).join('')}</div>`:`<div class="category-empty">这一天还没有图片 ♡</div>`;
+  $('daily-category-content').innerHTML=data.length?`<div class="day-image-grid">${data.map((e,i)=>`<button class="day-image-button" data-image-index="${i}" aria-label="查看图片"><img src="${esc(e.url)}" loading="lazy" decoding="async" alt="Daily photo"><span>${esc(e.title||e.date)}</span></button>`).join('')}</div>`:`<div class="category-empty">这一天还没有图片 ♡</div>`;
   document.querySelectorAll('[data-image-index]').forEach(b=>b.onclick=()=>{lightboxImages=images.map(x=>x.url);openLightbox(Number(b.dataset.imageIndex))});document.querySelectorAll('#daily-category-content img').forEach(img=>{img.onerror=()=>{img.alt='图片暂时无法加载';img.style.opacity='.35';img.title='图片加载失败，请检查网络后刷新';};});
  }else if(activeCategory==='videos'){
-  $('daily-category-content').innerHTML=data.length?`<div class="day-video-list">${data.map(e=>`<article class="day-video-card"><video src="${esc(e.url)}" controls playsinline preload="metadata"></video><p>${esc(e.title||e.date)}</p></article>`).join('')}</div>`:`<div class="category-empty">这一天还没有视频 ♡</div>`;
+  $('daily-category-content').innerHTML=data.length?`<div class="day-video-list">${data.map(e=>`<article class="day-video-card"><video src="${esc(e.url)}" controls playsinline preload="none"></video><p>${esc(e.title||e.date)}</p></article>`).join('')}</div>`:`<div class="category-empty">这一天还没有视频 ♡</div>`;
  }else{
   $('daily-category-content').innerHTML=data.length?`<div class="sticker-wall">${data.map(e=>`<div class="sticker-tile"><span>${esc(e.value)}</span><small>${esc(e.title||e.date)}</small></div>`).join('')}</div>`:`<div class="category-empty">这一天还没有表情包 ♡</div>`;
  }
@@ -93,16 +93,44 @@ document.querySelectorAll('.daily-category').forEach(b=>b.onclick=()=>{activeCat
 if($('day-prev'))$('day-prev').onclick=()=>changeSelectedDay(-1);if($('day-next'))$('day-next').onclick=()=>changeSelectedDay(1);
 function changeSelectedDay(n){const d=new Date(selectedDate+'T00:00:00');d.setDate(d.getDate()+n);selectedDate=localISO(d);viewMonth=new Date(d.getFullYear(),d.getMonth(),1);renderCalendar()}
 function renderGallery(){const pics=entries.filter(e=>e.city!==HOME_TAG).flatMap(e=>photoUrls(e).map(url=>({url,date:e.entry_date})));
- lightboxImages=pics.map(p=>p.url);$('gallery').innerHTML=pics.length?pics.map((p,i)=>`<figure class="gallery-item"><button class="gallery-open-photo" data-gallery-index="${i}" aria-label="查看照片"><img class="gallery-photo" src="${esc(p.url)}" loading="eager" alt="Gallery memory"></button><figcaption>${esc(p.date||'JUNG HWAN DAILY')}</figcaption></figure>`).join(''):`<div class="gallery-note">Your favorite moments<br>will live here ♡</div><div class="gallery-note pale">A collection of<br>soft memories ✳</div><div class="gallery-note pink">Always cheering<br>for you ♡</div>`;document.querySelectorAll('[data-gallery-index]').forEach(b=>b.onclick=()=>{lightboxImages=pics.map(x=>x.url);openLightbox(Number(b.dataset.galleryIndex))});document.querySelectorAll('#gallery img, #daily-category-content img').forEach(img=>{img.onerror=()=>{img.alt='图片暂时无法加载';img.style.opacity='.35';img.title='图片加载失败，请检查网络后刷新';};});
+ lightboxImages=pics.map(p=>p.url);$('gallery').innerHTML=pics.length?pics.map((p,i)=>`<figure class="gallery-item"><button class="gallery-open-photo" data-gallery-index="${i}" aria-label="查看照片"><img class="gallery-photo" src="${esc(p.url)}" loading="lazy" decoding="async" alt="Gallery memory"></button><figcaption>${esc(p.date||'JUNG HWAN DAILY')}</figcaption></figure>`).join(''):`<div class="gallery-note">Your favorite moments<br>will live here ♡</div><div class="gallery-note pale">A collection of<br>soft memories ✳</div><div class="gallery-note pink">Always cheering<br>for you ♡</div>`;document.querySelectorAll('[data-gallery-index]').forEach(b=>b.onclick=()=>{lightboxImages=pics.map(x=>x.url);openLightbox(Number(b.dataset.galleryIndex))});document.querySelectorAll('#gallery img, #daily-category-content img').forEach(img=>{img.onerror=()=>{img.alt='图片暂时无法加载';img.style.opacity='.35';img.title='图片加载失败，请检查网络后刷新';};});
 }
-function render(){renderCalendar();renderGallery();renderHome();manage()}
+function render(){renderHome();renderCalendar();renderGallery();manage()}
 async function load(){const {data,error}=await db.from('daily_entries').select('*').order('entry_date',{ascending:false}).order('created_at',{ascending:false});if(error){console.error(error);$('daily-category-content').innerHTML='<div class="empty-state">暂时无法读取记录，请稍后刷新。</div>';return}entries=data||[];render()}
 async function session(){const {data:{session}}=await db.auth.getSession(),ok=session?.user?.email?.toLowerCase()===ADMIN_EMAIL.toLowerCase();isAdmin=ok;$('count-text').readOnly=!ok||countSaving;$('admin-panel').classList.toggle('hidden',!ok);if(ok)$('login-message').textContent=`Signed in as ${session.user.email}`;return ok}
 $('login-form').onsubmit=async e=>{e.preventDefault();const email=$('admin-email').value.trim().toLowerCase();if(email!==ADMIN_EMAIL){$('login-message').textContent='This email is not authorized.';return}$('login-message').textContent='Sending secure sign-in link...';const {error}=await db.auth.signInWithOtp({email,options:{emailRedirectTo:location.origin+location.pathname}});$('login-message').textContent=error?error.message:'Magic link sent! Check your inbox and open it on this device.'};
 db.auth.onAuthStateChange(()=>{setTimeout(()=>session().then(load),0)});
 $('logout-btn').onclick=async()=>{await db.auth.signOut();$('login-message').textContent='Signed out.';await session();renderSelectedDay()};
-async function upload(files){const urls=[];for(const f of files){if(!f.type.startsWith('image/')&&!f.type.startsWith('video/'))continue;const name=f.name.replace(/[^a-zA-Z0-9._-]/g,'-'),path=`${Date.now()}-${Math.random().toString(36).slice(2,8)}-${name}`;const {error}=await db.storage.from(BUCKET).upload(path,f,{contentType:f.type});if(error)throw error;urls.push(db.storage.from(BUCKET).getPublicUrl(path).data.publicUrl)}return urls}
-$('entry-form').onsubmit=async e=>{e.preventDefault();$('entry-message').textContent='Publishing...';if(!await session()){$('entry-message').textContent='Please sign in first.';return}try{const id=$('entry-id').value,old=entries.find(x=>x.id===id),photos=[...(old?.photos||[]),...await upload([...$('entry-photos').files])],videos=[...(old?.videos||[]),...await upload([...$('entry-videos').files])],stickers=$('entry-stickers').value.split(/[\s,，]+/).map(x=>x.trim()).filter(Boolean),payload={entry_date:$('entry-date').value,title:$('entry-title').value.trim(),city:$('entry-city').value.trim(),content:$('entry-content').value.trim(),photos,videos,stickers};const result=id?await db.from('daily_entries').update(payload).eq('id',id):await db.from('daily_entries').insert(payload);if(result.error)throw result.error;$('entry-form').reset();$('entry-id').value='';$('entry-date').value=localISO(new Date());$('entry-message').textContent='Published successfully ♡';await load()}catch(err){$('entry-message').textContent='Could not publish: '+err.message}};
+async function upload(files){const urls=[];for(const f of files){if(!f.type.startsWith('image/')&&!f.type.startsWith('video/'))continue;const name=f.name.replace(/[^a-zA-Z0-9._-]/g,'-'),path=`${Date.now()}-${Math.random().toString(36).slice(2,8)}-${name}`;const {error}=await db.storage.from(BUCKET).upload(path,f,{contentType:f.type,cacheControl:"31536000"});if(error)throw error;urls.push(db.storage.from(BUCKET).getPublicUrl(path).data.publicUrl)}return urls}
+async function findDaily(date){
+ const {data,error}=await db.from('daily_entries').select('*').eq('entry_date',date);
+ if(error)throw error;
+ const rows=data||[];
+ const daily=rows.find(x=>x.city!==HOME_TAG&&x.city!==GALLERY_TAG);
+ if(!daily&&rows.length)throw new Error('该日期已被独立相册记录占用，请勿覆盖原照片。');
+ return daily||null;
+}
+let publishing=false;
+$('entry-form').onsubmit=async e=>{
+ e.preventDefault();if(publishing)return;publishing=true;
+ const button=e.target.querySelector('button[type="submit"],button:not([type])');if(button)button.disabled=true;
+ const msg=$('entry-message');msg.textContent='Publishing...';
+ try{
+  if(!await session())throw new Error('请先登录管理员账号');
+  const date=$('entry-date').value,id=$('entry-id').value;
+  let old=await findDaily(date);
+  if(id&&old?.id!==id)throw new Error('编辑日期与原记录不一致，请重新选择日期');
+  const newPhotos=await upload([...$('entry-photos').files]),newVideos=await upload([...$('entry-videos').files]);
+  const newStickers=$('entry-stickers').value.split(/[\s,，]+/).map(x=>x.trim()).filter(Boolean);
+  const content=$('entry-content').value.trim(),title=$('entry-title').value.trim(),city=$('entry-city').value.trim();
+  const payloadFor=old=>({entry_date:date,title:title||old?.title||'DAILY LOG',city:city||(old?.city===COUNT_TAG?'':old?.city)||'',content:content||old?.content||'',photos:[...(old?.photos||[]),...newPhotos],videos:[...(old?.videos||[]),...newVideos],stickers:[...(old?.stickers||[]),...newStickers]});
+  old=await findDaily(date);
+  let result=old?await db.from('daily_entries').update(payloadFor(old)).eq('id',old.id).select('id'):await db.from('daily_entries').insert(payloadFor(null)).select('id');
+  if(result.error?.code==='23505'&&!old){old=await findDaily(date);if(old)result=await db.from('daily_entries').update(payloadFor(old)).eq('id',old.id).select('id');}
+  if(result.error||!result.data?.length)throw result.error||new Error('保存失败');
+  e.target.reset();$('entry-id').value='';$('entry-date').value=localISO(new Date());msg.textContent='Published successfully ♡';await load();
+ }catch(err){msg.textContent='Could not publish: '+err.message;}finally{publishing=false;if(button)button.disabled=false;}
+};
 $('gallery-upload-form').onsubmit=async e=>{e.preventDefault();$('gallery-upload-message').textContent='Uploading photos...';if(!await session()){$('gallery-upload-message').textContent='Please sign in first.';return}try{const urls=await upload([...$('gallery-photo-files').files]);if(!urls.length)throw new Error('请选择图片');const payload={entry_date:$('gallery-photo-date').value,title:'PHOTO GALLERY',city:GALLERY_TAG,content:'',photos:urls};const {error}=await db.from('daily_entries').insert(payload);if(error)throw error;$('gallery-upload-form').reset();$('gallery-photo-date').value=localISO(new Date());$('gallery-upload-message').textContent=`Uploaded ${urls.length} photo(s) ♡`;await load()}catch(err){$('gallery-upload-message').textContent='Upload failed: '+err.message}};
 function manage(){if($('admin-panel').classList.contains('hidden'))return;$('manage-list').innerHTML=entries.filter(e=>e.city!==HOME_TAG&&e.city!==COUNT_TAG).map(e=>`<div class="manage-item"><span>${esc(e.entry_date)} · ${esc(e.city===GALLERY_TAG?'PHOTO GALLERY':e.title)}</span><span>${e.city===GALLERY_TAG?'PHOTO':''} <button data-del="${esc(e.id)}">DELETE</button></span></div>`).join('');document.querySelectorAll('[data-edit]').forEach(b=>b.onclick=()=>{const e=entries.find(x=>x.id===b.dataset.edit);$('entry-id').value=e.id;$('entry-date').value=e.entry_date;$('entry-title').value=e.title;$('entry-city').value=e.city||'';$('entry-content').value=e.content||'';$('entry-message').textContent='Editing: selected new photos will be added.'});document.querySelectorAll('[data-del]').forEach(b=>b.onclick=async()=>{if(confirm('Delete this record?')){const {error}=await db.from('daily_entries').delete().eq('id',b.dataset.del);if(error)alert(error.message);else load()}})}
 $('entry-date').value=localISO(new Date());$('gallery-photo-date').value=localISO(new Date());session().then(load);
@@ -111,10 +139,10 @@ let homeIndex=0;
 function renderHome(){
  const rows=entries.filter(e=>e.city===HOME_TAG).sort((a,b)=>(a.created_at||'').localeCompare(b.created_at||''));
  const pics=rows.flatMap(e=>photoUrls(e));const track=$('home-track');homeIndex=Math.min(homeIndex,Math.max(0,pics.length-1));
- track.innerHTML=pics.length?pics.map((url,i)=>`<button type="button" class="home-slide" data-home-index="${i}"><img src="${esc(url)}" alt="首页照片 ${i+1}"></button>`).join(''):'<div class="home-slide">YOUR FAVORITE<br>JUNG HWAN PHOTO</div>';
+ track.innerHTML=pics.length?pics.map((url,i)=>`<button type="button" class="home-slide" data-home-index="${i}"><img ${i===homeIndex?`src="${esc(url)}" fetchpriority="high"`:`data-src="${esc(url)}"`} decoding="async" alt="首页照片 ${i+1}"></button>`).join(''):'<div class="home-slide">YOUR FAVORITE<br>JUNG HWAN PHOTO</div>';
  $('home-dots').innerHTML=pics.map((_,i)=>`<button type="button" aria-label="第${i+1}张" data-dot="${i}">●</button>`).join('');
  function go(i){homeIndex=Math.max(0,Math.min(pics.length-1,i));track.scrollTo({left:homeIndex*track.clientWidth,behavior:'smooth'});dots()}
- function dots(){document.querySelectorAll('[data-dot]').forEach(b=>b.classList.toggle('current',Number(b.dataset.dot)===homeIndex))}
+ function dots(){const slides=track.querySelectorAll('img[data-src]');slides.forEach(img=>{const i=Number(img.closest('[data-home-index]').dataset.homeIndex);if(i===homeIndex){img.src=img.dataset.src;delete img.dataset.src;}});document.querySelectorAll('[data-dot]').forEach(b=>b.classList.toggle('current',Number(b.dataset.dot)===homeIndex))}
  track.onscroll=()=>{homeIndex=Math.round(track.scrollLeft/Math.max(1,track.clientWidth));dots()};
  document.querySelectorAll('[data-dot]').forEach(b=>b.onclick=()=>go(Number(b.dataset.dot)));document.querySelectorAll('[data-home-index]').forEach(b=>b.onclick=()=>{lightboxImages=pics;openLightbox(Number(b.dataset.homeIndex))});
  $('home-prev').hidden=$('home-next').hidden=pics.length<2;$('home-prev').onclick=()=>go(homeIndex-1);$('home-next').onclick=()=>go(homeIndex+1);dots();track.scrollLeft=homeIndex*track.clientWidth;
