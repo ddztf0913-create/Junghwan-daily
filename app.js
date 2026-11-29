@@ -7,7 +7,7 @@ function localISO(d){return `${d.getFullYear()}-${String(d.getMonth()+1).padStar
 const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const fmt=s=>s?new Date(s+"T00:00:00").toLocaleDateString("zh-CN",{year:"numeric",month:"long",day:"numeric",weekday:"long"}):"";
 const HOME_TAG="__HOME_PHOTO__", COUNT_TAG="__TEXT_COUNT__";
-let activePlatform="DM";
+let activePlatform="DM", galleryFilter="ALL";
 const platformOf=e=>e.platform||"DM";
 const photoName=(e,url,i)=>e.photo_names?.[url]||`${e.entry_date}_${platformOf(e)}_${String(i+1).padStart(2,"0")}`;
 let isAdmin=false, countSaving=false;
@@ -118,9 +118,13 @@ $('entry-platform').onchange=()=>{const w=$('entry-platform').value==='WVS';$('c
 document.querySelectorAll('.daily-category').forEach(b=>b.onclick=()=>{activeCategory=b.dataset.category;renderSelectedDay()});
 if($('day-prev'))$('day-prev').onclick=()=>changeSelectedDay(-1);if($('day-next'))$('day-next').onclick=()=>changeSelectedDay(1);
 function changeSelectedDay(n){const d=new Date(selectedDate+'T00:00:00');d.setDate(d.getDate()+n);selectedDate=localISO(d);viewMonth=new Date(d.getFullYear(),d.getMonth(),1);renderCalendar()}
-function renderGallery(){const pics=entries.filter(e=>e.city!==HOME_TAG).flatMap(e=>photoUrls(e).map((url,i)=>({url,date:e.entry_date,title:photoName(e,url,i),platform:e.city===GALLERY_TAG?"GALLERY":platformOf(e)})));
- lightboxImages=pics.map(p=>p.url);$('gallery').innerHTML=pics.length?pics.map((p,i)=>`<figure class="gallery-item"><button class="gallery-open-photo" data-gallery-index="${i}" aria-label="查看照片"><img class="gallery-photo" src="${esc(p.url)}" loading="lazy" decoding="async" alt="Gallery memory"></button><figcaption>${esc(p.platform)} · ${esc(p.title)}</figcaption></figure>`).join(''):'';document.querySelectorAll('[data-gallery-index]').forEach(b=>b.onclick=()=>{lightboxImages=pics.map(x=>x.url);openLightbox(Number(b.dataset.galleryIndex))});document.querySelectorAll('#gallery img, #daily-category-content img').forEach(img=>{img.onerror=()=>{img.alt='图片暂时无法加载';img.style.opacity='.35';img.title='图片加载失败，请检查网络后刷新';};});
+function renderGallery(){const allPics=entries.filter(e=>e.city!==HOME_TAG).flatMap(e=>photoUrls(e).map((url,i)=>({url,date:e.entry_date,title:photoName(e,url,i),platform:e.city===GALLERY_TAG?"GALLERY":platformOf(e)})));
+ const pics=allPics.filter(p=>galleryFilter==="ALL"||p.platform===galleryFilter).sort((a,b)=>String(b.date).localeCompare(String(a.date)));
+ document.querySelectorAll("[data-gallery-filter]").forEach(b=>b.setAttribute("aria-pressed",String(b.dataset.galleryFilter===galleryFilter)));
+ $("gallery-empty").hidden=pics.length>0;
+ lightboxImages=pics.map(p=>p.url);$('gallery').innerHTML=pics.length?pics.map((p,i)=>`<figure class="gallery-item"><button class="gallery-open-photo" data-gallery-index="${i}" aria-label="查看照片"><img class="gallery-photo" src="${esc(p.url)}" loading="lazy" decoding="async" alt="Gallery memory"></button><figcaption><span class="photo-source ${p.platform==='WVS'?'wvs':'dm'}">${esc(p.platform)}</span> <span>${esc(p.title)}</span></figcaption></figure>`).join(''):'';document.querySelectorAll('[data-gallery-index]').forEach(b=>b.onclick=()=>{lightboxImages=pics.map(x=>x.url);openLightbox(Number(b.dataset.galleryIndex))});document.querySelectorAll('#gallery img, #daily-category-content img').forEach(img=>{img.onerror=()=>{img.alt='图片暂时无法加载';img.style.opacity='.35';img.title='图片加载失败，请检查网络后刷新';};});
 }
+document.querySelectorAll("[data-gallery-filter]").forEach(b=>b.onclick=()=>{galleryFilter=b.dataset.galleryFilter;renderGallery()});
 function render(){renderHome();renderCalendar();renderGallery();manage()}
 async function load(){const {data,error}=await db.from('daily_entries').select('*').order('entry_date',{ascending:false}).order('created_at',{ascending:false});if(error){console.error(error);$('daily-category-content').innerHTML='<div class="empty-state">暂时无法读取记录，请稍后刷新。</div>';return}entries=data||[];render()}
 async function session(){const {data:{session}}=await db.auth.getSession(),ok=session?.user?.email?.toLowerCase()===ADMIN_EMAIL.toLowerCase();isAdmin=ok;$('count-text').readOnly=activePlatform!=='DM'||!ok||countSaving;$('admin-panel').classList.toggle('hidden',!ok);if(ok)$('login-message').textContent=`Signed in as ${session.user.email}`;return ok}
